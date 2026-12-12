@@ -17,8 +17,10 @@ history, and see spending broken down by category and by month.
 
 ```
 finance-tracker/
-  backend/     Express API + Prisma schema
-  frontend/    React app (Vite)
+  backend/             Express API + Prisma schema and migrations
+  frontend/            React app (Vite)
+  Dockerfile           Single-container build (API serves the built UI)
+  docker-compose.yml   App + Postgres, for a production-style local run
 ```
 
 ## Prerequisites
@@ -40,10 +42,10 @@ Open `.env` and fill in:
 - `DATABASE_URL` — your Postgres connection string
 - `JWT_SECRET` — any long random string (`openssl rand -base64 32` works)
 
-Then create the database tables:
+Then create the database tables (applies the migration in `prisma/migrations`):
 
 ```bash
-npx prisma migrate dev --name init
+npx prisma migrate dev
 ```
 
 Start the API:
@@ -83,16 +85,53 @@ transactions.
 
 Send the JWT as `Authorization: Bearer <token>` on every protected route.
 
-## Deploying (free tier friendly)
+## Deploying
 
-1. **Database + API:** push `backend/` to a GitHub repo, then deploy on
-   [Railway](https://railway.app) — add a Postgres plugin, set `DATABASE_URL`,
-   `JWT_SECRET`, and `CLIENT_ORIGIN` (your deployed frontend URL) as env vars,
-   and set the start command to `npm start`. Run
-   `npx prisma migrate deploy` once against the production database.
-2. **Frontend:** push `frontend/` to GitHub and deploy on
-   [Vercel](https://vercel.com). Set `VITE_API_URL` to your deployed API's
-   `/api` URL in Vercel's environment variables.
+The repo ships a database migration (`backend/prisma/migrations`), a
+`Dockerfile`, and a `docker-compose.yml`. The server refuses to start unless
+`DATABASE_URL` and `JWT_SECRET` are set.
+
+### Option A — one container (recommended)
+
+The `Dockerfile` builds the React app and the API into a single image; Express
+serves the UI and the API from the same origin, so there is no CORS or
+`VITE_API_URL` to configure. On start it runs `prisma migrate deploy`
+(applying any pending migrations) and then starts the server.
+
+**Try it locally, production-style:**
+
+```bash
+cp .env.example .env        # set JWT_SECRET (openssl rand -base64 32)
+docker compose up --build   # app at http://localhost:4000
+```
+
+**On a host (Railway, Render, Fly.io, ...):**
+
+1. Create a Postgres database on the platform.
+2. Create a service from this repo using the `Dockerfile`. If your repo root
+   contains this project in a `finance-tracker/` subfolder, set the service's
+   root directory to that folder.
+3. Set environment variables: `DATABASE_URL` (the platform's Postgres
+   connection string) and `JWT_SECRET`. `PORT` is normally set by the platform.
+4. Deploy, then open `/api/health` to confirm it's up.
+
+### Option B — split frontend and API
+
+1. **API:** deploy `backend/` (Node, no Docker needed) with the same env vars
+   as above plus `CLIENT_ORIGIN` set to your frontend's URL. Build command
+   `npm install` (this also runs `prisma generate`), start command
+   `npm run start:prod`.
+2. **Frontend:** deploy `frontend/` on [Vercel](https://vercel.com) or any
+   static host. Set `VITE_API_URL` to the API's `/api` URL (e.g.
+   `https://your-api.example.com/api`) *at build time*. `frontend/vercel.json`
+   rewrites all routes to `index.html` so refreshing `/login` works; on other
+   static hosts add the equivalent SPA fallback rule.
+
+### Changing the database schema
+
+Edit `backend/prisma/schema.prisma`, then run `npx prisma migrate dev --name
+<change>` locally and commit the generated folder under `prisma/migrations/`.
+Deploys apply it automatically via `prisma migrate deploy`.
 
 ## Ideas to extend this project
 

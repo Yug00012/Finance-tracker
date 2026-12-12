@@ -1,4 +1,9 @@
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:4000/api";
+// VITE_API_URL is baked in at build time. If it isn't set, production builds
+// assume the API is served from the same origin (the single-container Docker
+// setup), and dev builds talk to the local API server.
+const API_URL =
+  import.meta.env.VITE_API_URL ||
+  (import.meta.env.PROD ? "/api" : "http://localhost:4000/api");
 
 async function request(path, { method = "GET", body, token } = {}) {
   const headers = { "Content-Type": "application/json" };
